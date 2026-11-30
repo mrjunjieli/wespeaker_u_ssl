@@ -18,7 +18,7 @@ num_avg_s1=4
 num_avg_s2=1
 num_avg_s3=1
 trials="vox1_O_cleaned.kaldi vox1_E_cleaned.kaldi vox1_H_cleaned.kaldi"
-help_message="Usage: bash run_w2vbert_mhfa_uncertainty.sh --stage N --stop_stage N\n1: prepare data; 2: build lists/LMDB\n3-6: s1_frozen train/average/extract/cosine\n7-10: s2_ft train/average/extract/cosine\n11-14: s3_lmft (gap-margin) train/average/extract/cosine\nUse --checkpoint /path/model_N.pt to resume the selected training stage."
+help_message="Usage: bash run_w2vbert_mhfa_uncertainty.sh --stage N --stop_stage N\n1: prepare data; 2: build lists/LMDB\n3-6: s1_frozen train/average/extract/cosine+uncertainty\n7-10: s2_ft train/average/extract/cosine+uncertainty\n11-14: s3_lmft (gap-margin) train/average/extract/cosine+uncertainty\nUse --checkpoint /path/model_N.pt to resume the selected training stage."
 
 cd "$(dirname "${BASH_SOURCE[0]}")"
 . ./path.sh
@@ -114,6 +114,8 @@ fi
 if [ "${stage}" -le 6 ] && [ "${stop_stage}" -ge 6 ]; then
   bash -e -o pipefail local/score.sh --stage 1 --stop_stage 2 \
     --data "${data}" --exp_dir "${exp_dir_s1}" --trials "${trials}"
+  bash -e -o pipefail local/score_uncertainty.sh --stage 1 --stop_stage 2 \
+    --data "${data}" --exp_dir "${exp_dir_s1}" --trials "${trials}"
 fi
 
 if [ "${stage}" -le 7 ] && [ "${stop_stage}" -ge 7 ]; then
@@ -148,6 +150,8 @@ fi
 if [ "${stage}" -le 10 ] && [ "${stop_stage}" -ge 10 ]; then
   bash -e -o pipefail local/score.sh --stage 1 --stop_stage 2 \
     --data "${data}" --exp_dir "${exp_dir_s2}" --trials "${trials}"
+  bash -e -o pipefail local/score_uncertainty.sh --stage 1 --stop_stage 2 \
+    --data "${data}" --exp_dir "${exp_dir_s2}" --trials "${trials}"
 fi
 
 if [ "${stage}" -le 11 ] && [ "${stop_stage}" -ge 11 ]; then
@@ -181,5 +185,7 @@ fi
 
 if [ "${stage}" -le 14 ] && [ "${stop_stage}" -ge 14 ]; then
   bash -e -o pipefail local/score.sh --stage 1 --stop_stage 2 \
+    --data "${data}" --exp_dir "${exp_dir_s3}" --trials "${trials}"
+  bash -e -o pipefail local/score_uncertainty.sh --stage 1 --stop_stage 2 \
     --data "${data}" --exp_dir "${exp_dir_s3}" --trials "${trials}"
 fi
