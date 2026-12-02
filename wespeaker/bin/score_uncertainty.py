@@ -18,11 +18,12 @@ Same as :mod:`wespeaker.bin.score`, but the embedding covariance dumped by
 :mod:`wespeaker.bin.extract_uncertainty` (``xvector_variance.scp``) is used
 to rescale the cosine similarity:
 
-    s = alpha_1 * alpha_2 * cos(e1, e2)
-    alpha = sqrt( (e.e) / sum(e / (1 + var) * e) )
+    s = (alpha_1 * alpha_2)**gamma * cos(e1, e2)
+    alpha = sqrt( (e.e) / sum(e / (var + rho * c_d) * e) )
 
-so that an utterance with a large estimated variance contributes a smaller
-score magnitude.
+Here c_d is the per-dimension median of the training/cohort variances.
+The defaults rho=1.0 and gamma=0.5 match the Gaussian-diagonal recipe;
+gamma softens the multiplicative uncertainty weighting.
 
 Reference:
     U^3-xi: Pushing the Boundaries of Speaker Recognition by
@@ -52,17 +53,42 @@ def calculate_mean_from_kaldi_vec(scp_path):
     return mean_vec / vec_num
 
 
-def uncertainty_scale(emb, var):
-    """alpha = sqrt( (e.e) / sum(e / (1 + var) * e) )."""
+def calculate_var_scale_from_scp(var_scp_path,
+                                 cache_path=None,
+                                 max_samples=200000):
+    """Calculate the per-dimension median of training/cohort variances."""
+    if cache_path is not None and os.path.exists(cache_path):
+        return np.load(cache_path)
+    chunks = []
+    for _, var in kaldiio.load_scp_sequential(var_scp_path):
+        chunks.append(np.asarray(var, dtype=np.float32))
+    if not chunks:
+        return 1.0
+    variances = np.stack(chunks)
+    if len(variances) > max_samples:
+        selection = np.linspace(0, len(variances) - 1,
+                                max_samples).astype(np.int64)
+        variances = variances[selection]
+    var_c = np.median(variances, axis=0)
+    if cache_path is not None:
+        np.save(cache_path, var_c)
+    return var_c
+
+
+def uncertainty_scale(emb, var, var_c=1.0, rho=1.0):
+    """alpha = sqrt( (e.e) / sum(e / (var + rho * c_d) * e) )."""
     numerator = np.dot(emb, emb)
-    denominator = np.sum(emb / (1.0 + var) * emb)
+    denominator = np.sum(emb / (var + rho * var_c) * emb)
     return (numerator / denominator) ** 0.5
 
 
 def trials_cosine_score(eval_scp_path='',
                         store_dir='',
                         mean_vec=None,
-                        trials=()):
+                        trials=(),
+                        var_c=1.0,
+                        rho=1.0,
+                        gamma=0.5):
     if mean_vec is None or not os.path.exists(mean_vec):
         mean_vec = 0.0
     else:
@@ -98,11 +124,11 @@ def trials_cosine_score(eval_scp_path='',
                 emb1, emb2 = emb_dict[segs[0]], emb_dict[segs[1]]
                 var1, var2 = var_dict[segs[0]], var_dict[segs[1]]
 
-                alpha_1 = uncertainty_scale(emb1, var1)
-                alpha_2 = uncertainty_scale(emb2, var2)
+                alpha_1 = uncertainty_scale(emb1, var1, var_c, rho)
+                alpha_2 = uncertainty_scale(emb2, var2, var_c, rho)
                 cos_score = cosine_similarity(emb1.reshape(1, -1),
                                               emb2.reshape(1, -1))[0][0]
-                cos_score = alpha_1 * alpha_2 * cos_score
+                cos_score = (alpha_1 * alpha_2)**gamma * cos_score
 
                 if len(segs) == 3:  # enroll_name test_name target/nontarget
                     w_f.write('{} {} {:.5f} {}\n'.format(
@@ -112,7 +138,8 @@ def trials_cosine_score(eval_scp_path='',
                                                       cos_score))
 
 
-def main(exp_dir, eval_scp_path, cal_mean, cal_mean_dir, *trials):
+def main(exp_dir, eval_scp_path, cal_mean, cal_mean_dir, *trials,
+         rho=1.0, gamma=0.5):
 
     print(cal_mean)
     if not cal_mean:
@@ -126,9 +153,20 @@ def main(exp_dir, eval_scp_path, cal_mean, cal_mean_dir, *trials):
         np.save(mean_vec_path, mean_vec)
 
     # scoring trials
+    var_c = 1.0
+    if cal_mean_dir:
+        var_scp = os.path.join(cal_mean_dir, 'xvector_variance.scp')
+        if os.path.exists(var_scp):
+            var_c = calculate_var_scale_from_scp(
+                var_scp, cache_path=os.path.join(cal_mean_dir,
+                                                'var_scale_perdim.npy'))
+            print("Uncertainty scale c_d = rho({}) * per-dim median of "
+                  "train variance, range [{:.6f}, {:.6f}]".format(
+                      rho, np.min(var_c), np.max(var_c)))
     store_score_dir = os.path.join(exp_dir, 'scores_uncertainty')
     Path(store_score_dir).mkdir(parents=True, exist_ok=True)
-    trials_cosine_score(eval_scp_path, store_score_dir, mean_vec_path, trials)
+    trials_cosine_score(eval_scp_path, store_score_dir, mean_vec_path,
+                        trials, var_c=var_c, rho=rho, gamma=gamma)
 
 
 if __name__ == "__main__":

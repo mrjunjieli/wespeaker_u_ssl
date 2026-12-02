@@ -21,6 +21,8 @@
 exp_dir=
 trials="vox1_O_cleaned.kaldi vox1_E_cleaned.kaldi vox1_H_cleaned.kaldi"
 data=data
+rho=1.0
+gamma=0.5
 
 stage=-1
 stop_stage=-1
@@ -39,6 +41,7 @@ if [ ${stage} -le 1 ] && [ ${stop_stage} -ge 1 ]; then
       --eval_scp_path ${exp_dir}/embeddings/vox1/xvector.scp \
       --cal_mean True \
       --cal_mean_dir ${exp_dir}/embeddings/vox2_dev \
+      --rho "${rho}" --gamma "${gamma}" \
       ${trials_dir}/${x}
   done
 fi
