@@ -244,7 +244,8 @@ class ArcMarginProduct(nn.Module):
 
     def forward(self, input, label):
         cosine = F.linear(F.normalize(input), F.normalize(self.weight))
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        cosine = cosine.clamp(-1.0 + 1.0e-7, 1.0 - 1.0e-7)
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp_min(1.0e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         if self.easy_margin:
             phi = torch.where(cosine > 0, phi, cosine)
@@ -322,7 +323,8 @@ class ArcMarginProduct_uncertainty(nn.Module):
 
     def forward(self, input, covariance, label):
         cosine = F.linear(F.normalize(input), F.normalize(self.weight))
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        cosine = cosine.clamp(-1.0 + 1.0e-7, 1.0 - 1.0e-7)
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp_min(1.0e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         if self.easy_margin:
             phi = torch.where(cosine > 0, phi, cosine)
@@ -457,7 +459,8 @@ class ArcMarginProduct_intertopk_subcenter(nn.Module):
             cosine, (-1, self.out_features, self.K))  # (batch, out_dim, k)
         cosine, _ = torch.max(cosine, 2)  # (batch, out_dim)
 
-        sine = torch.sqrt(1.0 - torch.pow(cosine, 2))
+        cosine = cosine.clamp(-1.0 + 1.0e-7, 1.0 - 1.0e-7)
+        sine = torch.sqrt((1.0 - torch.pow(cosine, 2)).clamp_min(1.0e-7))
         phi = cosine * self.cos_m - sine * self.sin_m
         phi_mp = cosine * self.cos_mp + sine * self.sin_mp
 
