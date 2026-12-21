@@ -30,7 +30,6 @@ dataset_args:
     gradient_checkpointing: false
     frame_shift: 20
     frame_length: 20
-    max_input_samples: 160000
   resample_rate: 16000
   num_frms: 150
   frame_shift: 10

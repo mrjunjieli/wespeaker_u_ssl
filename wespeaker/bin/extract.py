@@ -14,6 +14,7 @@
 # limitations under the License.
 
 import copy
+import math
 import os
 
 import fire
@@ -30,12 +31,49 @@ from wespeaker.utils.checkpoint import load_checkpoint
 from wespeaker.utils.utils import parse_config_or_kwargs, validate_path
 
 
+def _forward_wav_chunk(model, wav_chunk, test_conf, device):
+    """Run frontend + optional CMVN/SpecAug + speaker model on one wav chunk."""
+    chunk_len = torch.LongTensor([wav_chunk.shape[1]]).repeat(
+        wav_chunk.shape[0]).to(device)
+    features, _ = model.frontend(wav_chunk, chunk_len)
+    if test_conf.get('cmvn', True):
+        features = apply_cmvn(features, **test_conf.get('cmvn_args', {}))
+    if test_conf.get('spec_aug', False):
+        features = spec_aug(features, **test_conf['spec_aug_args'])
+    outputs = model(features)
+    return outputs[-1] if isinstance(outputs, tuple) else outputs
+
+
+def _forward_wav_embedding(model, wavs, max_wav_samples, test_conf, device):
+    """Run frontend + speaker model, balancing wav chunks if overly long."""
+    total_samples = wavs.shape[1]
+    if max_wav_samples is not None and total_samples > max_wav_samples:
+        num_wav_chunks = math.ceil(total_samples / max_wav_samples)
+    else:
+        num_wav_chunks = 1
+
+    wav_embeds, wav_weights = [], []
+    for i in range(num_wav_chunks):
+        start = (i * total_samples) // num_wav_chunks
+        end = ((i + 1) * total_samples) // num_wav_chunks
+        c_embed = _forward_wav_chunk(model, wavs[:, start:end], test_conf,
+                                     device)
+        if num_wav_chunks == 1:
+            return c_embed
+        wav_embeds.append(c_embed)
+        wav_weights.append((end - start) / total_samples)
+
+    weights = torch.tensor(wav_weights, dtype=torch.float32, device=device)
+    return (weights[:, None, None] * torch.stack(wav_embeds, dim=0)).sum(dim=0)
+
+
 def extract(config='conf/config.yaml', **kwargs):
     # parse configs first
     configs = parse_config_or_kwargs(config, **kwargs)
 
     model_path = configs['model_path']
     embed_ark = configs['embed_ark']
+    wav_chunk_sec = configs.get('wav_chunk_sec', 30.0)
     batch_size = configs.get('batch_size', 1)
     num_workers = configs.get('num_workers', 1)
 
@@ -106,6 +144,10 @@ def extract(config='conf/config.yaml', **kwargs):
     embed_ark = os.path.abspath(embed_ark)
     embed_scp = embed_ark[:-3] + "scp"
 
+    sample_rate = test_conf.get('resample_rate', 16000)
+    max_wav_samples = (int(wav_chunk_sec * sample_rate)
+                       if wav_chunk_sec and wav_chunk_sec > 0 else None)
+
     with torch.no_grad():
         with kaldiio.WriteHelper('ark,scp:' + embed_ark + "," +
                                  embed_scp) as writer:
@@ -114,24 +156,20 @@ def extract(config='conf/config.yaml', **kwargs):
                 if frontend_type == 'fbank':
                     features = batch['feat']
                     features = features.float().to(device)  # (B,T,F)
-                else:  # 's3prl', 'tfmel', etc.
-                    wavs = batch['wav']  # (B,1,W)
-                    wavs = wavs.squeeze(1).float().to(device)  # (B,W)
-                    wavs_len = torch.LongTensor([wavs.shape[1]]).repeat(
-                        wavs.shape[0]).to(device)  # (B)
-                    features, _ = model.frontend(wavs, wavs_len)
+                    if test_conf.get('cmvn', True):
+                        features = apply_cmvn(
+                            features, **test_conf.get('cmvn_args', {}))
+                    if test_conf.get('spec_aug', False):
+                        features = spec_aug(
+                            features, **test_conf['spec_aug_args'])
+                    outputs = model(features)  # embed or (embed_a, embed_b)
+                    embeds = (outputs[-1]
+                              if isinstance(outputs, tuple) else outputs)
+                else:  # 'w2vbert', 's3prl', 'tfmel', etc.
+                    wavs = batch['wav'].squeeze(1).float().to(device)  # (B,W)
+                    embeds = _forward_wav_embedding(
+                        model, wavs, max_wav_samples, test_conf, device)
 
-                # apply cmvn
-                if test_conf.get('cmvn', True):
-                    features = apply_cmvn(features,
-                                          **test_conf.get('cmvn_args', {}))
-                # spec augmentation
-                if test_conf.get('spec_aug', False):
-                    features = spec_aug(features, **test_conf['spec_aug_args'])
-
-                # Forward through model
-                outputs = model(features)  # embed or (embed_a, embed_b)
-                embeds = outputs[-1] if isinstance(outputs, tuple) else outputs
                 embeds = embeds.cpu().detach().numpy()  # (B,F)
 
                 for i, utt in enumerate(utts):

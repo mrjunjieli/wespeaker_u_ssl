@@ -105,6 +105,7 @@ class W2VBertFrontend(nn.Module):
         self.frozen_encoder = frozen
         self.use_lora = use_lora
         self.sr = sample_rate
+        # Kept as a deprecated no-op so existing saved configs load without truncating inference audio.
         self.max_input_samples = max_input_samples
 
         if not frozen and use_bnb:
@@ -159,8 +160,6 @@ class W2VBertFrontend(nn.Module):
             self.unfreeze_encoder()
 
     def forward(self, wavs: torch.Tensor, wavs_len: torch.Tensor):
-        if self.max_input_samples is not None:
-            wavs = wavs[:, :self.max_input_samples]
         wavs_cpu = wavs.cpu()
         wavs_list = list(wavs_cpu)
 

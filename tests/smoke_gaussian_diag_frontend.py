@@ -23,7 +23,7 @@ def main():
     torch.manual_seed(42)
     frontend = W2VBertFrontend(
         model_name=args.model, frozen=False, use_lora=False, layerdrop=0.0,
-        gradient_checkpointing=True, max_input_samples=160000)
+        gradient_checkpointing=True)
     model = GaussianDiag().cuda()
     model.add_module('frontend', frontend.cuda())
     wavs = torch.randn(2, 16000, device='cuda')

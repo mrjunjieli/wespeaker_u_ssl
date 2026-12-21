@@ -25,6 +25,7 @@ Reference:
 '''
 
 import copy
+import math
 import os
 
 import fire
@@ -41,6 +42,86 @@ from wespeaker.utils.checkpoint import load_checkpoint
 from wespeaker.utils.utils import parse_config_or_kwargs, validate_path
 
 
+def _fuse_gaussian_chunks(embed_list, var_list, chunk_weights, device):
+    """Combine chunk posteriors via precision-weighted Gaussian fusion."""
+    weights = torch.tensor(chunk_weights, dtype=torch.float32, device=device)
+    embed_stack = torch.stack(embed_list, dim=0)  # (N, B, D)
+    embeds = (weights[:, None, None] * embed_stack).sum(dim=0)
+
+    var_stack = torch.stack(var_list, dim=0).clamp(min=1e-6)  # (N, B, D)
+    precision = weights[:, None, None] / var_stack
+    variance = 1.0 / precision.sum(dim=0)
+    return embeds, variance
+
+
+def _forward_features_uncertainty(model, features, chunk_size, device):
+    """Run model over features, splitting long frame sequences by chunk_size."""
+    sequence_features = isinstance(features, (tuple, list))
+    reference = features[0] if sequence_features else features
+    T = reference.shape[1]
+    num_chunks = (T + chunk_size - 1) // chunk_size
+
+    embed_list = []
+    var_list = []
+    chunk_weights = []
+    for i in range(num_chunks):
+        start = i * chunk_size
+        end = min((i + 1) * chunk_size, T)
+        if sequence_features:
+            chunk = tuple(state[:, start:end, :] for state in features)
+        else:
+            chunk = features[:, start:end, :]
+
+        outputs = model(chunk)
+        if not (isinstance(outputs, tuple) and len(outputs) == 3):
+            raise RuntimeError(
+                "Uncertainty extraction expects a model "
+                "returning (embed_a, var_diag, embed_b), got "
+                "{}".format(type(outputs)))
+        embed_list.append(outputs[-1])
+        var_list.append(outputs[1])
+        chunk_weights.append((end - start) / T)
+
+    return _fuse_gaussian_chunks(embed_list, var_list, chunk_weights, device)
+
+
+def _prepare_features(features, test_conf):
+    if test_conf.get('cmvn', True):
+        features = apply_cmvn(features, **test_conf.get('cmvn_args', {}))
+    if test_conf.get('spec_aug', False):
+        features = spec_aug(features, **test_conf['spec_aug_args'])
+    return features
+
+
+def _forward_wav_uncertainty(model, wavs, max_wav_samples, chunk_size,
+                             test_conf, device):
+    """Run frontend + uncertainty model, balancing wav chunks if overly long."""
+    total_samples = wavs.shape[1]
+    if max_wav_samples is not None and total_samples > max_wav_samples:
+        num_wav_chunks = math.ceil(total_samples / max_wav_samples)
+    else:
+        num_wav_chunks = 1
+
+    wav_embeds, wav_vars, wav_weights = [], [], []
+    for i in range(num_wav_chunks):
+        start = (i * total_samples) // num_wav_chunks
+        end = ((i + 1) * total_samples) // num_wav_chunks
+        wav_chunk = wavs[:, start:end]
+        chunk_len = torch.LongTensor([end - start]).repeat(
+            wav_chunk.shape[0]).to(device)
+        features, _ = model.frontend(wav_chunk, chunk_len)
+        features = _prepare_features(features, test_conf)
+        c_embed, c_var = _forward_features_uncertainty(
+            model, features, chunk_size, device)
+        if num_wav_chunks == 1:
+            return c_embed, c_var
+        wav_embeds.append(c_embed)
+        wav_vars.append(c_var)
+        wav_weights.append((end - start) / total_samples)
+
+    return _fuse_gaussian_chunks(wav_embeds, wav_vars, wav_weights, device)
+
+
 def extract(config='conf/config.yaml', **kwargs):
     # parse configs first
     configs = parse_config_or_kwargs(config, **kwargs)
@@ -50,6 +131,7 @@ def extract(config='conf/config.yaml', **kwargs):
     variance_ark = configs.get('variance_ark',
                                embed_ark[:-4] + '_variance.ark')
     chunk_size = configs.get('chunk_size', 5000)
+    wav_chunk_sec = configs.get('wav_chunk_sec', 30.0)
     batch_size = configs.get('batch_size', 1)
     num_workers = configs.get('num_workers', 1)
 
@@ -123,6 +205,10 @@ def extract(config='conf/config.yaml', **kwargs):
     variance_ark = os.path.abspath(variance_ark)
     variance_scp = variance_ark[:-3] + "scp"
 
+    sample_rate = test_conf.get('resample_rate', 16000)
+    max_wav_samples = (int(wav_chunk_sec * sample_rate)
+                       if wav_chunk_sec and wav_chunk_sec > 0 else None)
+
     with torch.no_grad():
         with kaldiio.WriteHelper('ark,scp:' + embed_ark + "," +
                                  embed_scp) as embed_writer, \
@@ -131,65 +217,15 @@ def extract(config='conf/config.yaml', **kwargs):
             for _, batch in tqdm(enumerate(dataloader)):
                 utts = batch['key']
                 if frontend_type == 'fbank':
-                    features = batch['feat']
-                    features = features.float().to(device)  # (B,T,F)
-                else:  # 's3prl', 'tfmel', etc.
-                    wavs = batch['wav']  # (B,1,W)
-                    wavs = wavs.squeeze(1).float().to(device)  # (B,W)
-                    wavs_len = torch.LongTensor([wavs.shape[1]]).repeat(
-                        wavs.shape[0]).to(device)  # (B)
-                    features, _ = model.frontend(wavs, wavs_len)
-
-                # apply cmvn
-                if test_conf.get('cmvn', True):
-                    features = apply_cmvn(features,
-                                          **test_conf.get('cmvn_args', {}))
-                # spec augmentation
-                if test_conf.get('spec_aug', False):
-                    features = spec_aug(features, **test_conf['spec_aug_args'])
-
-                # Long recordings are processed chunk by chunk, then the
-                # chunk posteriors are combined by their precision.
-                sequence_features = isinstance(features, (tuple, list))
-                reference = features[0] if sequence_features else features
-                B, T = reference.shape[0], reference.shape[1]
-                num_chunks = (T + chunk_size - 1) // chunk_size
-
-                embed_list = []
-                var_list = []
-                chunk_weights = []
-                for i in range(num_chunks):
-                    start = i * chunk_size
-                    end = min((i + 1) * chunk_size, T)
-                    if sequence_features:
-                        chunk = tuple(state[:, start:end, :] for state in features)
-                    else:
-                        chunk = features[:, start:end, :]
-
-                    outputs = model(chunk)
-                    if not (isinstance(outputs, tuple) and len(outputs) == 3):
-                        raise RuntimeError(
-                            "Uncertainty extraction expects a model "
-                            "returning (embed_a, var_diag, embed_b), got "
-                            "{}".format(type(outputs)))
-                    var_diag, embeds = outputs[1], outputs[-1]
-
-                    embed_list.append(embeds)
-                    var_list.append(var_diag)
-                    chunk_weights.append((end - start) / T)
-
-                chunk_weights = torch.tensor(chunk_weights, device=device)
-
-                # weighted average of the chunk means
-                embed_stack = torch.stack(embed_list, dim=0)  # (N,B,D)
-                embeds = (chunk_weights[:, None, None] *
-                          embed_stack).sum(dim=0)  # (B,D)
-
-                # precision-weighted fusion of the chunk variances
-                var_stack = torch.stack(var_list, dim=0)  # (N,B,D)
-                var_stack = torch.clamp(var_stack, min=1e-6)
-                precision = chunk_weights[:, None, None] / var_stack
-                variance = 1.0 / precision.sum(dim=0)  # (B,D)
+                    features = batch['feat'].float().to(device)  # (B,T,F)
+                    features = _prepare_features(features, test_conf)
+                    embeds, variance = _forward_features_uncertainty(
+                        model, features, chunk_size, device)
+                else:  # 'w2vbert', 's3prl', 'tfmel', etc.
+                    wavs = batch['wav'].squeeze(1).float().to(device)  # (B,W)
+                    embeds, variance = _forward_wav_uncertainty(
+                        model, wavs, max_wav_samples, chunk_size,
+                        test_conf, device)
 
                 embeds = embeds.cpu().detach().numpy()
                 variance = variance.cpu().detach().numpy()
