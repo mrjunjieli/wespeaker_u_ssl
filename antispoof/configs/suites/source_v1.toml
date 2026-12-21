@@ -1,0 +1,127 @@
+# Canonical Multi-Corpus Source Tracking & Attribution Evaluation Suite (source_v1)
+# Covers closed-set and open-set source tracking across 12 held-out source-labeled splits
+# built by scripts/build_triad_manifests.py (zero "unknown" supervised classes, strict
+# corpus-namespaced Axx IDs, and official ASVspoof2021 DF trial_metadata.txt).
+
+[suite]
+id = "source_v1"
+schema_version = 1
+description = "Canonical 12-split source tracking / attribution evaluation suite (closed-set + open-set OOD)."
+num_splits = 12
+primary_metric = "macro_f1_pct"
+secondary_metrics = ["accuracy_pct", "det_eer_pct"]
+aggregation = "unweighted_mean"
+
+[[splits]]
+name = "mlaad_test"
+display_name = "MLAAD Test"
+manifest_path = "outputs/triad/eval/mlaad_test.jsonl"
+fallback_split = "mlaad_test"
+tasks = ["attribution"]
+protocol = "source_closed_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "librisevoc_eval"
+display_name = "LibriSeVoc"
+manifest_path = "outputs/triad/eval/librisevoc_eval.jsonl"
+fallback_split = "librisevoc_eval"
+tasks = ["detection", "attribution"]
+protocol = "source_closed"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "dfadd_eval"
+display_name = "DFADD"
+manifest_path = "outputs/triad/eval/dfadd_eval.jsonl"
+fallback_split = "dfadd_eval"
+tasks = ["detection", "attribution"]
+protocol = "source_closed"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "cfad_eval"
+display_name = "CFAD"
+manifest_path = "outputs/triad/eval/cfad_eval.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "codecfake_eval"
+display_name = "CodecFake"
+manifest_path = "outputs/triad/eval/codecfake_eval.jsonl"
+fallback_split = "codecfake_eval"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "sonar_eval"
+display_name = "SONAR"
+manifest_path = "outputs/triad/eval/sonar_eval.jsonl"
+fallback_split = "sonar_eval"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof2019_la_eval"
+display_name = "ASVspoof2019 LA"
+manifest_path = "outputs/triad/eval/asvspoof2019_la_eval.jsonl"
+fallback_split = "asvspoof2019_la_eval"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof2021_df_eval_proto"
+display_name = "ASVspoof2021 DF (110 sys)"
+manifest_path = "outputs/triad/eval/asvspoof2021_df_eval_proto.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof5_eval"
+display_name = "ASVspoof5 Track 1"
+manifest_path = "outputs/triad/eval/asvspoof5_eval.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "spoofceleb_eval"
+display_name = "SpoofCeleb"
+manifest_path = "outputs/triad/eval/spoofceleb_eval.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "ctrsvdd_eval"
+display_name = "CtrSVDD"
+manifest_path = "outputs/triad/eval/ctrsvdd_eval.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_open"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0
+
+[[splits]]
+name = "phonexia_eval"
+display_name = "Phonexia OOD"
+manifest_path = "outputs/triad/eval/phonexia_eval.jsonl"
+tasks = ["detection", "attribution"]
+protocol = "source_ood"
+metric_key = "attribution.macro_f1_pct"
+weight = 1.0

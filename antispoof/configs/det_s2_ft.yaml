@@ -1,0 +1,91 @@
+# Stage 2 (Detection-only): Joint BF16 fine-tuning of intact 24-layer W2V-BERT 2.0 + GaussianDiag
+stage_name: det_s2_ft
+exp_dir: exp/det_s2_ft
+seed: 716
+
+model:
+  frontend:
+    model_path: ${U_SSL_W2VBERT_DIR:-facebook/w2v-bert-2.0}
+    frozen: false
+    gradient_checkpointing: false
+    layerdrop: 0.0
+    fast_encoder: true
+  pooling:
+    head_num: 64
+    compression_dim: 128
+    embed_dim: 256
+    pooling_head_chunk_size: 16
+    pooling_checkpoint: false
+  detection_head:
+    type: probit_bce
+    args:
+      pos_weight: 1.0
+      dropout: 0.1
+  enable_region: false
+  enable_source: false
+  use_spoof_weighted_source: false
+
+data:
+  train_cache: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/manifest_cache/triad_v1/train
+  dev_cache: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/manifest_cache/triad_v1/dev
+  pcm_roots:
+    - ${U_SSL_FLASH_DATA_ROOT:-/path/to/unispoof_data}/hot_pcm
+    - ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/cold_eval_pcm
+  store_registry: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/store_registry.json
+  crop_samples: 64000
+  dev_crop_samples: 64000
+  num_workers: 4
+  run_dev_eval: true
+
+sampler:
+  bonafide_ratio: 0.35
+  corpus_temp: 2.0
+  region_boost: 1.0
+  bucket_megabatch_mult: 32
+
+augment:
+  rawboost_prob: 0.5
+  rawboost_algo: random
+  musan_lmdb: ${U_SSL_AUG_ROOT:-/path/to/aug_lmdb}/musan_chunk4s/lmdb
+  rir_lmdb: ${U_SSL_AUG_ROOT:-/path/to/aug_lmdb}/rirs/lmdb
+  noise_prob: 0.25
+  reverb_prob: 0.25
+  snr_db_range: [5.0, 20.0]
+  splice_prob: 0.15
+  bona_splice_prob: 0.05
+
+train:
+  init_from: exp/det_s1_frozen/models/avg_model.pt
+  num_epochs: 4
+  steps_per_epoch: 1000
+  batch_size: 32
+  eval_batch_size: 64
+  grad_accum_steps: 1
+  bf16: true
+  sync_bn: true
+  grad_clip: 5.0
+  log_interval: 50
+  num_avg: 2
+  save_checkpoints: true
+
+optimizer:
+  # Explicit LRs (no hidden scale_ratio)
+  frontend_lr: 2.0e-5
+  backend_lr: 1.0e-4
+  weight_decay: 1.0e-4
+  betas: [0.9, 0.999]
+
+scheduler:
+  type: exp
+  warmup_epochs: 0.2
+  warm_from_zero: true
+  frontend_final_lr: 2.0e-6
+  backend_final_lr: 1.0e-5
+  final_lr_ratio: 0.1
+
+loss:
+  det_weight: 1.0
+  lambda_prec: 1.0e-3
+  region_weight: 0.0
+  source_weight: 0.0
+  bona_repulsion_weight: 0.0
