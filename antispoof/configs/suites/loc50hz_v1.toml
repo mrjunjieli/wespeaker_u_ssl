@@ -1,0 +1,47 @@
+# Canonical 50 Hz (20 ms) Localization Evaluation Suite (loc50hz_v1)
+# Evaluates full-length chunked_valid_v1 localization across PartialSpoof (20 ms + 160 ms),
+# HAD, and LAV-DF audio-only held-out splits with official 20 ms/160 ms segEER and span F1.
+
+[suite]
+id = "loc50hz_v1"
+schema_version = 1
+description = "50 Hz (20 ms) multi-corpus partial-spoof localization benchmark (PartialSpoof, HAD, LAV-DF)."
+num_splits = 3
+primary_metric = "seg_eer_20ms_pct"
+secondary_metrics = ["seg_eer_160ms_pct", "span_f1_0_5", "span_f1_0_75", "onset_mae_ms", "offset_mae_ms"]
+resolutions_ms = [20, 160]
+pool = "max"
+aggregation = "unweighted_mean"
+
+[[splits]]
+name = "loc50hz_eval_partialspoof"
+display_name = "PartialSpoof (50Hz)"
+manifest_path = "outputs/loc50hz/loc50hz_eval_partialspoof.jsonl"
+tasks = ["detection", "region"]
+protocol = "localization_50hz"
+metric_key = "region.seg_eer_20ms_pct"
+resolutions_ms = [20, 160]
+pool = "max"
+weight = 1.0
+
+[[splits]]
+name = "loc50hz_eval_had"
+display_name = "HAD (50Hz)"
+manifest_path = "outputs/loc50hz/loc50hz_eval_had.jsonl"
+tasks = ["region"]
+protocol = "localization_50hz"
+metric_key = "region.seg_eer_20ms_pct"
+resolutions_ms = [20, 160]
+pool = "max"
+weight = 1.0
+
+[[splits]]
+name = "loc50hz_eval_lavdf"
+display_name = "LAV-DF Audio-Only (50Hz)"
+manifest_path = "outputs/loc50hz/loc50hz_eval_lavdf.jsonl"
+tasks = ["detection", "region"]
+protocol = "localization_50hz"
+metric_key = "region.seg_eer_20ms_pct"
+resolutions_ms = [20, 160]
+pool = "max"
+weight = 1.0

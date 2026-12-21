@@ -1,0 +1,116 @@
+# Stage 3 (Full Triad): Long-utterance (6 s) Large-Margin Fine-Tuning (do_lm=true, margin 0.2 -> 0.3)
+stage_name: triad_s3_lmft
+exp_dir: exp/triad_s3_lmft
+seed: 716
+
+model:
+  frontend:
+    model_path: ${U_SSL_W2VBERT_DIR:-facebook/w2v-bert-2.0}
+    frozen: false
+    gradient_checkpointing: true
+    layerdrop: 0.0
+    fast_encoder: true
+  pooling:
+    head_num: 64
+    compression_dim: 128
+    embed_dim: 256
+    pooling_head_chunk_size: 16
+    pooling_checkpoint: false
+  detection_head:
+    type: probit_bce
+    args:
+      pos_weight: 1.0
+      dropout: 0.05
+  enable_region: true
+  region_head:
+    hidden_dim: 256
+    dilations: [1, 2, 4]
+    kernel_size: 3
+    dropout: 0.05
+  enable_source: true
+  use_spoof_weighted_source: true
+  source_head:
+    scale: 32.0
+    margin: 0.2
+    easy_margin: false
+    subcenters: 3
+    mp: 0.0
+    k_top: 0
+    do_lm: true
+    use_uncertainty_scale: false
+    tau_la: 1.0
+    bona_repulsion_margin: 0.2
+    open_set_var_beta: 1.0
+
+data:
+  train_cache: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/manifest_cache/triad_v1/train
+  dev_cache: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/manifest_cache/triad_v1/dev
+  pcm_roots:
+    - ${U_SSL_FLASH_DATA_ROOT:-/path/to/unispoof_data}/hot_pcm
+    - ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/cold_eval_pcm
+  store_registry: ${U_SSL_DATA_ROOT:-/path/to/unispoof_data}/store_registry.json
+  crop_samples: 96000
+  dev_crop_samples: 96000
+  num_workers: 4
+  run_dev_eval: true
+
+sampler:
+  bonafide_ratio: 0.35
+  corpus_temp: 2.0
+  region_boost: 2.0
+  bucket_megabatch_mult: 32
+
+augment:
+  rawboost_prob: 0.25
+  rawboost_algo: random
+  musan_lmdb: ${U_SSL_AUG_ROOT:-/path/to/aug_lmdb}/musan_chunk4s/lmdb
+  rir_lmdb: ${U_SSL_AUG_ROOT:-/path/to/aug_lmdb}/rirs/lmdb
+  noise_prob: 0.15
+  reverb_prob: 0.15
+  snr_db_range: [10.0, 25.0]
+  splice_prob: 0.15
+  bona_splice_prob: 0.05
+
+train:
+  init_from: exp/triad_s2_ft/models/avg_model.pt
+  num_epochs: 2
+  steps_per_epoch: 1000
+  batch_size: 8
+  eval_batch_size: 16
+  grad_accum_steps: 4
+  bf16: true
+  sync_bn: true
+  grad_clip: 5.0
+  log_interval: 50
+  num_avg: 2
+  save_checkpoints: true
+
+optimizer:
+  frontend_lr: 5.0e-6
+  backend_lr: 2.0e-5
+  weight_decay: 1.0e-4
+  betas: [0.9, 0.999]
+
+scheduler:
+  type: exp
+  warmup_epochs: 0.1
+  warm_from_zero: true
+  frontend_final_lr: 1.0e-6
+  backend_final_lr: 2.0e-6
+  final_lr_ratio: 0.1
+
+margin_scheduler:
+  update_margin: true
+  initial_margin: 0.2
+  final_margin: 0.3
+  increase_start_epoch: 0
+  fix_start_epoch: 1
+  increase_type: exp
+
+loss:
+  det_weight: 1.0
+  lambda_prec: 1.0e-3
+  region_weight: 0.5
+  region_dice_weight: 0.25
+  source_weight: 0.5
+  bona_repulsion_weight: 0.2

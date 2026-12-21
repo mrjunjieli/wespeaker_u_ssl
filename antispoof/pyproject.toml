@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "u_ssl_antispoof"
+version = "0.1.0"
+description = "Standalone WeDefense-inspired W2V-BERT 2.0 + GaussianDiag Uncertainty MHFA anti-spoofing toolkit"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "scikit-learn",
+    "soundfile",
+    "lmdb",
+    "pyyaml",
+    "torch",
+    "transformers",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

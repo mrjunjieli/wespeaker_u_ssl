@@ -1,0 +1,127 @@
+# Canonical 14-corpus Detection Evaluation Suite (DF-Arena-14 v1)
+# Recovered verbatim from scripts/uniA3_eval.py (DETECTION_SPLITS, OFFICIAL_SPLITS,
+# detection_headline_value) and docs/SESSION_STATUS.md (§1a-5) / docs/_codex_v3_10_eval_REPORT.md.
+
+[suite]
+id = "df_arena14_v1"
+schema_version = 1
+description = "Canonical 14-corpus spoof detection benchmark (unweighted arithmetic mean EER% across 14 splits, using official ASVspoof 2021 scorers for 21LA/21DF)."
+num_splits = 14
+primary_metric = "eer_pct"
+aggregation = "unweighted_mean"
+aggregation_formula = "sum(headline_eer_pct(split) for split in splits) / 14"
+official_override_rule = "Phase 1 target: for splits with protocol='official', headline_eer_pct = official.official_eer_pct (fail-fast if missing or errored). Note: unmodified baseline scripts/uniA3_eval.py:901-909 silently falls back to detection.eer_pct (pooled) when official is missing or errored."
+baseline_official_fallback_note = "Baseline uniA3_eval.py:848-852 catches official-scorer exceptions into official_error and :901-909 falls back to pooled detection.eer_pct; Phase 1 replaces this with fail-fast."
+secondary_metrics = ["cllr", "min_cllr", "cllr_restored_llr"]
+auxiliary_splits = ["mlaad_test", "partialspoof_eval"]
+
+[reference_baselines]
+# Canonical 14-corpus unweighted averages using official ASVspoof 2021 LA/DF scorers
+# (recomputed from stored eval JSONs; note docs/SESSION_STATUS.md previously reported
+# pooled 21LA/21DF 14-averages of 4.886 / 4.769 under an "Official 14-corpus" label).
+df_arena_1b_teacher_14avg = 5.66
+v3_2a_ep3_14avg = 4.8753
+merge_a0_5_b0_5_ep3_14avg = 4.7651
+# Historical pooled-21LA/21DF 14-averages (documented as 4.886 / 4.769 in SESSION_STATUS.md):
+legacy_pooled_v3_2a_ep3_14avg = 4.8864
+legacy_pooled_merge_a0_5_b0_5_ep3_14avg = 4.7686
+
+[[splits]]
+name = "asvspoof2019_la_eval"
+display_name = "ASVspoof2019 LA"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof2021_la_eval"
+display_name = "ASVspoof2021 LA"
+protocol = "official"
+metric_key = "official.official_eer_pct"
+official_keys_ref = "asvspoof2021_la_keys_rel"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof2021_df_eval"
+display_name = "ASVspoof2021 DF"
+protocol = "official"
+metric_key = "official.official_eer_pct"
+official_keys_ref = "asvspoof2021_df_keys"
+weight = 1.0
+
+[[splits]]
+name = "itw_eval"
+display_name = "In-the-Wild"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "asvspoof5_track1_eval"
+display_name = "ASVspoof5 Track 1"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "codecfake_eval"
+display_name = "CodecFake"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "librisevoc_eval"
+display_name = "LibriSeVoc"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "for_eval"
+display_name = "Fake-or-Real"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "dfadd_eval"
+display_name = "DFADD"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "sonar_eval"
+display_name = "SONAR"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "add_2022_track_1_eval"
+display_name = "ADD 2022 Track 1"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "add_2022_track_3_eval"
+display_name = "ADD 2022 Track 3"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "add_2023_round_1_eval"
+display_name = "ADD 2023 Round 1"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0
+
+[[splits]]
+name = "add_2023_round_2_eval"
+display_name = "ADD 2023 Round 2"
+protocol = "pooled"
+metric_key = "detection.eer_pct"
+weight = 1.0

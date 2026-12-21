@@ -1,0 +1,7 @@
+!scripts/build_eval_cache.py
+!src/u_ssl_antispoof/data/
+!src/u_ssl_antispoof/data/**
+__pycache__/
+*.py[cod]
+.pytest_cache/
+outputs/
