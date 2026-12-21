@@ -136,6 +136,34 @@ class GaussianDiagTest(unittest.TestCase):
             self.assertAlmostEqual(optimizer.param_groups[1]['lr'],
                                    optimizer.param_groups[0]['lr'] * 0.1)
 
+    def test_frame_mask_padding_invariance(self):
+        model = self.model.eval()
+        short = self.x[:, :4]
+        padded = torch.cat([short, torch.randn(2, 3, 3, 8) * 10.0], dim=1)
+        mask = torch.tensor([
+            [True, True, True, True, False, False, False],
+            [True, True, True, True, False, False, False],
+        ])
+        out_short = model(short, return_output=True)
+        out_padded = model(padded, frame_mask=mask, return_output=True)
+        torch.testing.assert_close(out_short.embedding, out_padded.embedding)
+        torch.testing.assert_close(out_short.var_bn, out_padded.var_bn)
+        torch.testing.assert_close(out_short.embedding_var, out_padded.embedding_var)
+        torch.testing.assert_close(out_short.logprec_l2, out_padded.logprec_l2)
+
+    def test_train_mode_batch_var_consistency(self):
+        model = copy.deepcopy(self.model).train()
+        with torch.no_grad():
+            model.bn_embed.running_var.fill_(100.0)
+        out = model(self.x, return_output=True)
+        self.assertIsNotNone(out.var_bn)
+        self.assertIsNotNone(out.logprec_l2)
+        self.assertTrue(torch.all(out.var_bn > 0))
+        self.assertTrue(torch.isfinite(out.var_bn).all())
+        # Verify var_bn uses current batch variance (not stale running_var=100.0).
+        out_eval = model.eval()(self.x, return_output=True)
+        self.assertFalse(torch.allclose(out.var_bn.detach(), out_eval.var_bn.detach()))
+
 
 if __name__ == '__main__':
     unittest.main()
