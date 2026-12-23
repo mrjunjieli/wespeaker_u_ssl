@@ -18,12 +18,16 @@ Same as :mod:`wespeaker.bin.score`, but the embedding covariance dumped by
 :mod:`wespeaker.bin.extract_uncertainty` (``xvector_variance.scp``) is used
 to rescale the cosine similarity:
 
-    s = (alpha_1 * alpha_2)**gamma * cos(e1, e2)
+    u = (alpha_1 * alpha_2)**gamma
+    s = (u * cos(e1, e2)) / (1 + (u - 1) * |cos(e1, e2)|)
     alpha = sqrt( (e.e) / sum(e / (var + rho * c_d) * e) )
 
 Here c_d is the per-dimension median of the training/cohort variances.
-The defaults rho=1.0 and gamma=0.5 match the Gaussian-diagonal recipe;
-gamma softens the multiplicative uncertainty weighting.
+The defaults rho=1.0 and gamma=0.5 match the Gaussian-diagonal recipe.
+Equivalently, ``|s| / (1 - |s|) = u * |c| / (1 - |c|)`` applies the
+uncertainty weighting in similarity-odds space: it preserves the full boost
+for moderate similarities while damping the effective weight toward 1 as
+``|c| -> 1`` and keeping ``s`` strictly in ``[-1, 1]``.
 
 Reference:
     U^3-xi: Pushing the Boundaries of Speaker Recognition by
@@ -128,7 +132,10 @@ def trials_cosine_score(eval_scp_path='',
                 alpha_2 = uncertainty_scale(emb2, var2, var_c, rho)
                 cos_score = cosine_similarity(emb1.reshape(1, -1),
                                               emb2.reshape(1, -1))[0][0]
-                cos_score = (alpha_1 * alpha_2)**gamma * cos_score
+                cos_score = float(np.clip(cos_score, -1.0, 1.0))
+                u = (alpha_1 * alpha_2)**gamma
+                cos_score = (u * cos_score) / (
+                    1.0 + (u - 1.0) * abs(cos_score))
 
                 if len(segs) == 3:  # enroll_name test_name target/nontarget
                     w_f.write('{} {} {:.5f} {}\n'.format(
